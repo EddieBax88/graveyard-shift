@@ -1,0 +1,44 @@
+{
+  "name": "graveyard-shift",
+  "version": "0.1.0",
+  "displayName": "Graveyard Shift",
+  "description": "The crew that clocks in when you clock out. A nightly check of the Sentinel Learning study apps.",
+  "author": "Sentinel Learning Inc.",
+  "license": "MIT",
+  "agents": ["agents/night-inspector.json"],
+  "skills": ["skills/night-rounds"],
+  "crons": [
+    {
+      "name": "night-rounds",
+      "cron_expr": "0 3 * * *",
+      "timezone": "America/Chicago",
+      "strict_schedule": true,
+      "timeout_secs": 7200,
+      "agent": "night-inspector",
+      "message": "Do one night round now. Follow the night-rounds skill, tasks A to E in order, and write the report."
+    }
+  ],
+  "ui": {
+    "entry": "dist/index.mjs",
+    "pages": [
+      {
+        "route": "/apps/graveyard-shift",
+        "label": "Graveyard Shift",
+        "icon": "Moon"
+      }
+    ]
+  },
+  "backend": {
+    "entryPoint": "backend/server.mjs",
+    "type": "node",
+    "port": "auto",
+    "healthCheck": "/health",
+    "routes": "/api/apps/graveyard-shift"
+  },
+  "permissions": {
+    "api": ["/apps/graveyard-shift/api", "/api/crons"],
+    "cron": true,
+    "storage": true,
+    "network": true
+  }
+}
