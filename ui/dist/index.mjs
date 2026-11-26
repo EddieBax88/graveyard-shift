@@ -4,7 +4,7 @@ import { useChatLauncher, useAppApi } from "@kirocrew/app-sdk";
 import { PageHeader, Btn, Badge, Card, CardTitle } from "@kirocrew/app-sdk/ui";
 const REPORT_PATH = "/apps/graveyard-shift/api/report";
 const CRONS_PATH = "/api/crons";
-const JOB_NAME = "night-rounds";
+const JOB_NAME = "graveyard-shift/night-rounds";
 const AGENT = "night-inspector";
 const ROUND_MESSAGE = "Do one night round now. Follow the night-rounds skill, tasks A to E in order, and write the report.";
 function messageOf(e) {

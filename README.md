@@ -21,7 +21,7 @@ The cron `night-rounds` starts a round at 3:00 AM Central time (America/Chicago)
 The page "Graveyard Shift" has three parts:
 
 1. Last report: the verdict, date and time, commit, and one line per task. It shows "No run yet" before the first round, and "Report not available" with the error message if the report cannot be read.
-2. Schedule: the `night-rounds` job as Crew reports it, or "Not scheduled".
+2. Schedule: the `graveyard-shift/night-rounds` job as Crew reports it (Crew registers an app's cron under the app name, a slash, and the cron name), or "Not scheduled".
 3. A button, "Run night round now", that opens a chat with night-inspector and asks it to do one round.
 
 ## Install from a local folder
