@@ -16,7 +16,7 @@ The agent `night-inspector` follows the skill `night-rounds`, tasks A to F, in o
 - Task B, Full verify: runs `npm ci` and `npm run verify` in that copy, and records the exit code and the test summary lines.
 - Task C, Hook library tests: runs `node --test .kiro/scripts/hook-lib.test.mjs` and records the pass and fail counts.
 - Task D, Live sites: runs `scripts/live-check.mjs`, which requests both live sites and records the HTTP status and response time of each.
-- Task E, Live copy guard: the same script downloads the HTML, JavaScript and CSS the two live sites serve, and scans them for the banned-word entries that sentinel-skeleton defines in its own rules. The words are read at run time from the checked repository and are never stored here. The repository tests check the source; this checks what the public is served. If the entry list cannot be loaded or is empty, the task fails.
+- Task E, Live copy guard: the same script downloads the HTML, JavaScript and CSS the two live sites serve, and scans them for the banned-word entries that sentinel-skeleton defines in its own rules. The words are read at run time from the checked repository and are never stored here. The repository tests check the source; this checks what the public is served. If the entry list cannot be loaded or is empty, the task fails. The extractor runs the entry file of the checked-out origin/main in a child Node process, so it executes code from that repository. Only files linked from the page under `/assets/` are scanned, and a redirect from a site root counts as a failure, so both sites must answer 200 directly.
 - Task F, File the report: writes `latest-report.json` (schema 2) and `latest-report.md`, then runs `scripts/archive-report.mjs`, which checks the report, recomputes the verdict from the task statuses, copies the report into `history/`, and keeps the newest 30.
 
 The verdict is PASS only when tasks A to E all have status ok. The agent runs the round and decides nothing that a script can decide.
@@ -30,7 +30,7 @@ The verdict is PASS only when tasks A to E all have status ok. The agent runs th
 5. Crew shows a red badge on Graveyard Shift in the sidebar.
 6. Open the page and press Mark all read to clear the badge.
 
-If a push fails, the backend tries at most three times per report date, 60 seconds apart, and records the last error.
+If a push fails, the backend tries at most three times per report date, 60 seconds apart, and records the last error. A retry that is due when the backend restarts is still sent. If all three tries fail for a FAIL, no recovery note is sent for it later, because nobody saw the failure.
 
 ## The page
 

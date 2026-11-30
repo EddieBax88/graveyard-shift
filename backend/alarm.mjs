@@ -228,12 +228,18 @@ export function createAlarm(options) {
       return;
     }
     const slot = state.attempts[report.date] || { count: 0, nextAt: 0 };
-    if (now() < slot.nextAt) return;
+    if (now() < slot.nextAt) {
+      // Back after a restart inside the retry window: wait out the rest of it.
+      scheduleRetry(slot.nextAt - now());
+      return;
+    }
     const result = await push(buildPush(kind, report));
     slot.count += 1;
     state.last = { date: report.date, kind, ok: result.ok, error: result.error, at: new Date(now()).toISOString() };
     if (result.ok || slot.count >= MAX_TRIES) {
       settle(report);
+      // A FAIL that was never delivered must not produce a recovery note later.
+      if (!result.ok && kind === 'fail') state.lastVerdict = null;
     } else {
       slot.nextAt = now() + retryMs;
       state.attempts[report.date] = slot;
@@ -242,9 +248,9 @@ export function createAlarm(options) {
     saveState();
   }
 
-  function scheduleRetry() {
+  function scheduleRetry(delayMs = retryMs) {
     if (!started || retryTimer) return;
-    retryTimer = setTimeout(() => { retryTimer = null; check(); }, retryMs);
+    retryTimer = setTimeout(() => { retryTimer = null; check(); }, Math.max(1, delayMs));
     retryTimer.unref();
   }
 

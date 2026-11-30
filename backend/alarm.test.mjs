@@ -214,6 +214,47 @@ test('a failing push is tried three times, 60 s apart, then stops with the error
   }
 });
 
+test('a restart inside the retry window still sends the retry', async () => {
+  const gw = await startGateway([500]);
+  const dir = tmp();
+  let second;
+  try {
+    writeReport(dir, day(1), 'FAIL');
+    await createAlarm({ dataDir: dir, env: gw.env }).check();
+    assert.equal(gw.seen.pushes.length, 1);
+    // New process, 150 ms before the saved retry time. Nothing else triggers a check.
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'alarm-state.json'), 'utf8'));
+    const nextAt = saved.attempts[day(1)].nextAt;
+    second = createAlarm({ dataDir: dir, env: gw.env, intervalMs: 3_600_000, now: () => nextAt - 150 + (Date.now() - base) });
+    const base = Date.now();
+    second.start();
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(gw.seen.pushes.length, 2, 'retry fired without a new report');
+  } finally {
+    if (second) second.stop();
+    await gw.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a FAIL that was never delivered gets no recovery note later', async () => {
+  const gw = await startGateway([500, 500, 500]);
+  const dir = tmp();
+  let t = 1_800_000_000_000;
+  try {
+    const alarm = createAlarm({ dataDir: dir, env: gw.env, now: () => t });
+    writeReport(dir, day(1), 'FAIL');
+    for (let i = 0; i < 3; i++) { await alarm.check(); t += 61_000; }
+    assert.equal(gw.seen.pushes.length, 3);
+    writeReport(dir, day(2), 'PASS');
+    await alarm.check();
+    assert.equal(gw.seen.pushes.length, 3);
+  } finally {
+    await gw.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('when not armed, three tries are used up and the reason is recorded', async () => {
   const dir = tmp();
   let t = 1_800_000_000_000;

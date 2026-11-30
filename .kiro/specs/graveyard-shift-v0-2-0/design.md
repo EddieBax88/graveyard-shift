@@ -63,6 +63,7 @@ signature answers 401.
 `decide(state, report)` is pure and returns "none", "fail" or "recovered":
 same date as lastDate is none; new FAIL is fail; new PASS with lastVerdict FAIL
 is recovered; else none. The watcher applies it, pushes, then saves state.
+A retry that is still waiting when the process starts is scheduled for the remaining delay. If a FAIL uses up its three tries undelivered, the saved lastVerdict is cleared so a later PASS sends no recovery note.
 Retries: at most 3 tries per date, 60 s apart; the last error is stored and the
 date is then closed. A date that was pushed is never pushed again.
 
