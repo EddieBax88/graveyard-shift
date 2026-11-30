@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import * as SDK from '@kirocrew/app-sdk'
 import { useAppApi, useAppInfo, useChatLauncher } from '@kirocrew/app-sdk'
 import {
@@ -88,7 +88,7 @@ interface CronList {
 }
 
 interface NoteItem {
-  ts: number
+  ts: string
   channel?: string
   title: string
   body?: string
@@ -133,8 +133,22 @@ function localDateTime(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
 }
 
-function noteTime(ts: number): string {
-  return new Date(ts < 1e12 ? ts * 1000 : ts).toLocaleString()
+function noteMs(ts: string): number {
+  return Date.parse(ts)
+}
+
+function noteTime(ts: string): string {
+  const ms = noteMs(ts)
+  return Number.isNaN(ms) ? ts : new Date(ms).toLocaleString()
+}
+
+function byNewest(a: NoteItem, b: NoteItem): number {
+  const x = noteMs(a.ts)
+  const y = noteMs(b.ts)
+  if (Number.isNaN(x) && Number.isNaN(y)) return 0
+  if (Number.isNaN(x)) return 1
+  if (Number.isNaN(y)) return -1
+  return y - x
 }
 
 function formatDuration(total: number): string {
@@ -310,27 +324,9 @@ function RoundDetail({ night }: { night: Night }) {
   )
 }
 
-function Alarms({ alarm, onSent }: { alarm: Loaded<Alarm>; onSent: () => void }) {
-  const api = useAppApi()
+function AlarmList({ children }: { children: ReactNode }) {
   const notes = useNotes()
-  const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<string | null>(null)
-
-  const sendTest = async () => {
-    setBusy(true)
-    setResult(null)
-    try {
-      const r = await api.post<{ ok?: boolean; error?: string | null }>(TEST_ALARM_PATH, {})
-      setResult(r && r.ok ? 'Test alarm sent.' : 'Test alarm not sent: ' + (r && r.error ? r.error : 'unknown error'))
-    } catch (e) {
-      setResult('Test alarm not sent: ' + messageOf(e))
-    } finally {
-      setBusy(false)
-      onSent()
-    }
-  }
-
-  const items = [...notes.items].sort((a, b) => b.ts - a.ts)
+  const items = [...notes.items].sort(byNewest)
   let list
   if (notes.status === 'error') {
     list = <p className="text-sm text-muted">Alarm list not available on this Crew version.</p>
@@ -349,6 +345,37 @@ function Alarms({ alarm, onSent }: { alarm: Loaded<Alarm>; onSent: () => void })
       </div>
     )
   }
+  return (
+    <>
+      {list}
+      <div style={{ ...rowStyle, marginTop: '12px' }}>
+        <Btn disabled={notes.unread === 0 || notes.status === 'error'} onClick={() => notes.ackAll()}>
+          Mark all read
+        </Btn>
+        {children}
+      </div>
+    </>
+  )
+}
+
+function Alarms({ alarm, listKey, onSent }: { alarm: Loaded<Alarm>; listKey: number; onSent: () => void }) {
+  const api = useAppApi()
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<string | null>(null)
+
+  const sendTest = async () => {
+    setBusy(true)
+    setResult(null)
+    try {
+      const r = await api.post<{ ok?: boolean; error?: string | null }>(TEST_ALARM_PATH, {})
+      setResult(r && r.ok ? 'Test alarm sent.' : 'Test alarm not sent: ' + (r && r.error ? r.error : 'unknown error'))
+    } catch (e) {
+      setResult('Test alarm not sent: ' + messageOf(e))
+    } finally {
+      setBusy(false)
+      onSent()
+    }
+  }
 
   return (
     <Card>
@@ -358,15 +385,11 @@ function Alarms({ alarm, onSent }: { alarm: Loaded<Alarm>; onSent: () => void })
       {alarm.kind === 'ok' && !alarm.data.armed ? (
         <p className="text-sm mb-2">Alarm line not armed: {alarm.data.reason}</p>
       ) : null}
-      {list}
-      <div style={{ ...rowStyle, marginTop: '12px' }}>
-        <Btn disabled={notes.unread === 0 || notes.status === 'error'} onClick={() => notes.ackAll()}>
-          Mark all read
-        </Btn>
+      <AlarmList key={listKey}>
         <Btn busy={busy} disabled={busy} onClick={sendTest}>
           Send test alarm
         </Btn>
-      </div>
+      </AlarmList>
       {result ? <p className="text-sm mb-2 mt-4">{result}</p> : null}
     </Card>
   )
@@ -420,6 +443,7 @@ export default function GraveyardShift() {
   const [alarm, setAlarm] = useState<Loaded<Alarm>>({ kind: 'loading' })
   const [cron, setCron] = useState<Loaded<CronJob | null>>({ kind: 'loading' })
   const [selected, setSelected] = useState<string | null>(null)
+  const [listKey, setListKey] = useState(0)
 
   const refreshAlarm = useCallback(() => {
     apiRef.current
@@ -427,6 +451,11 @@ export default function GraveyardShift() {
       .then((data) => setAlarm({ kind: 'ok', data }))
       .catch((e) => setAlarm({ kind: 'error', message: messageOf(e) }))
   }, [])
+
+  const alarmSent = useCallback(() => {
+    refreshAlarm()
+    setListKey((k) => k + 1)
+  }, [refreshAlarm])
 
   const refresh = useCallback(() => {
     const a = apiRef.current
@@ -450,7 +479,10 @@ export default function GraveyardShift() {
     run()
     const onFocus = () => run()
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') run()
+      if (document.visibilityState === 'visible') {
+        run()
+        setListKey((k) => k + 1)
+      }
     }, REFRESH_MS)
     window.addEventListener('focus', onFocus)
     return () => {
@@ -479,16 +511,18 @@ export default function GraveyardShift() {
         }
       />
       <div className="px-6 pb-8 overflow-y-auto flex-1 min-h-0">
-        <Verdict state={report} />
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', margin: '12px 0' }}>
-          <StatCard label="Streak" value={streakText(h)} />
-          <StatCard label="Nights logged" value={h ? h.total : null} />
-          <StatCard label="Next round" value={nextRun} />
-          <StatCard label="Alarm line" value={armed} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <Verdict state={report} />
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
+            <StatCard label="Streak" value={streakText(h)} />
+            <StatCard label="Nights logged" value={h ? h.total : null} />
+            <StatCard label="Next round" value={nextRun} />
+            <StatCard label="Alarm line" value={armed} />
+          </div>
+          <NightLog history={history} selected={selected} onSelect={setSelected} />
+          <Alarms alarm={alarm} listKey={listKey} onSent={alarmSent} />
+          <Schedule state={cron} />
         </div>
-        <NightLog history={history} selected={selected} onSelect={setSelected} />
-        <Alarms alarm={alarm} onSent={refreshAlarm} />
-        <Schedule state={cron} />
       </div>
     </>
   )

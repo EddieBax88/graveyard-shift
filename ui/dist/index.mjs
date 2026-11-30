@@ -31,8 +31,20 @@ function localDateTime(iso) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 }
+function noteMs(ts) {
+  return Date.parse(ts);
+}
 function noteTime(ts) {
-  return new Date(ts < 1e12 ? ts * 1e3 : ts).toLocaleString();
+  const ms = noteMs(ts);
+  return Number.isNaN(ms) ? ts : new Date(ms).toLocaleString();
+}
+function byNewest(a, b) {
+  const x = noteMs(a.ts);
+  const y = noteMs(b.ts);
+  if (Number.isNaN(x) && Number.isNaN(y)) return 0;
+  if (Number.isNaN(x)) return 1;
+  if (Number.isNaN(y)) return -1;
+  return y - x;
 }
 function formatDuration(total) {
   const s = Math.max(0, Math.floor(total));
@@ -180,9 +192,31 @@ function RoundDetail({ night }) {
     ] }) : null
   ] });
 }
-function Alarms({ alarm, onSent }) {
-  const api = useAppApi();
+function AlarmList({ children }) {
   const notes = useNotes();
+  const items = [...notes.items].sort(byNewest);
+  let list;
+  if (notes.status === "error") {
+    list = /* @__PURE__ */ jsx("p", { className: "text-sm text-muted", children: "Alarm list not available on this Crew version." });
+  } else if (items.length === 0) {
+    list = /* @__PURE__ */ jsx("p", { className: "text-sm", children: "No alarms. The sidebar badge lights up when a round fails." });
+  } else {
+    list = /* @__PURE__ */ jsx("div", { style: colStyle, children: items.map((n, i) => /* @__PURE__ */ jsxs("div", { children: [
+      /* @__PURE__ */ jsx("p", { className: "text-sm font-semibold", children: n.title }),
+      n.body ? /* @__PURE__ */ jsx("p", { className: "text-sm", children: n.body }) : null,
+      /* @__PURE__ */ jsx("p", { className: "text-sm text-muted", children: noteTime(n.ts) })
+    ] }, n.ts + ":" + i)) });
+  }
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    list,
+    /* @__PURE__ */ jsxs("div", { style: { ...rowStyle, marginTop: "12px" }, children: [
+      /* @__PURE__ */ jsx(Btn, { disabled: notes.unread === 0 || notes.status === "error", onClick: () => notes.ackAll(), children: "Mark all read" }),
+      children
+    ] })
+  ] });
+}
+function Alarms({ alarm, listKey, onSent }) {
+  const api = useAppApi();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const sendTest = async () => {
@@ -198,19 +232,6 @@ function Alarms({ alarm, onSent }) {
       onSent();
     }
   };
-  const items = [...notes.items].sort((a, b) => b.ts - a.ts);
-  let list;
-  if (notes.status === "error") {
-    list = /* @__PURE__ */ jsx("p", { className: "text-sm text-muted", children: "Alarm list not available on this Crew version." });
-  } else if (items.length === 0) {
-    list = /* @__PURE__ */ jsx("p", { className: "text-sm", children: "No alarms. The sidebar badge lights up when a round fails." });
-  } else {
-    list = /* @__PURE__ */ jsx("div", { style: colStyle, children: items.map((n, i) => /* @__PURE__ */ jsxs("div", { children: [
-      /* @__PURE__ */ jsx("p", { className: "text-sm font-semibold", children: n.title }),
-      n.body ? /* @__PURE__ */ jsx("p", { className: "text-sm", children: n.body }) : null,
-      /* @__PURE__ */ jsx("p", { className: "text-sm text-muted", children: noteTime(n.ts) })
-    ] }, n.ts + ":" + i)) });
-  }
   return /* @__PURE__ */ jsxs(Card, { children: [
     /* @__PURE__ */ jsxs(CardTitle, { children: [
       /* @__PURE__ */ jsx(BellRing, { size: 16 }),
@@ -220,11 +241,7 @@ function Alarms({ alarm, onSent }) {
       "Alarm line not armed: ",
       alarm.data.reason
     ] }) : null,
-    list,
-    /* @__PURE__ */ jsxs("div", { style: { ...rowStyle, marginTop: "12px" }, children: [
-      /* @__PURE__ */ jsx(Btn, { disabled: notes.unread === 0 || notes.status === "error", onClick: () => notes.ackAll(), children: "Mark all read" }),
-      /* @__PURE__ */ jsx(Btn, { busy, disabled: busy, onClick: sendTest, children: "Send test alarm" })
-    ] }),
+    /* @__PURE__ */ jsx(AlarmList, { children: /* @__PURE__ */ jsx(Btn, { busy, disabled: busy, onClick: sendTest, children: "Send test alarm" }) }, listKey),
     result ? /* @__PURE__ */ jsx("p", { className: "text-sm mb-2 mt-4", children: result }) : null
   ] });
 }
@@ -293,9 +310,14 @@ function GraveyardShift() {
   const [alarm, setAlarm] = useState({ kind: "loading" });
   const [cron, setCron] = useState({ kind: "loading" });
   const [selected, setSelected] = useState(null);
+  const [listKey, setListKey] = useState(0);
   const refreshAlarm = useCallback(() => {
     apiRef.current.get(ALARM_PATH).then((data) => setAlarm({ kind: "ok", data })).catch((e) => setAlarm({ kind: "error", message: messageOf(e) }));
   }, []);
+  const alarmSent = useCallback(() => {
+    refreshAlarm();
+    setListKey((k) => k + 1);
+  }, [refreshAlarm]);
   const refresh = useCallback(() => {
     const a = apiRef.current;
     a.get(REPORT_PATH).then((data) => setReport({ kind: "ok", data })).catch((e) => setReport({ kind: "error", message: messageOf(e) }));
@@ -311,7 +333,10 @@ function GraveyardShift() {
     run();
     const onFocus = () => run();
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") run();
+      if (document.visibilityState === "visible") {
+        run();
+        setListKey((k) => k + 1);
+      }
     }, REFRESH_MS);
     window.addEventListener("focus", onFocus);
     return () => {
@@ -335,18 +360,18 @@ function GraveyardShift() {
         ] })
       }
     ),
-    /* @__PURE__ */ jsxs("div", { className: "px-6 pb-8 overflow-y-auto flex-1 min-h-0", children: [
+    /* @__PURE__ */ jsx("div", { className: "px-6 pb-8 overflow-y-auto flex-1 min-h-0", children: /* @__PURE__ */ jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "12px" }, children: [
       /* @__PURE__ */ jsx(Verdict, { state: report }),
-      /* @__PURE__ */ jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: "12px", margin: "12px 0" }, children: [
+      /* @__PURE__ */ jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: "12px" }, children: [
         /* @__PURE__ */ jsx(StatCard, { label: "Streak", value: streakText(h) }),
         /* @__PURE__ */ jsx(StatCard, { label: "Nights logged", value: h ? h.total : null }),
         /* @__PURE__ */ jsx(StatCard, { label: "Next round", value: nextRun }),
         /* @__PURE__ */ jsx(StatCard, { label: "Alarm line", value: armed })
       ] }),
       /* @__PURE__ */ jsx(NightLog, { history, selected, onSelect: setSelected }),
-      /* @__PURE__ */ jsx(Alarms, { alarm, onSent: refreshAlarm }),
+      /* @__PURE__ */ jsx(Alarms, { alarm, listKey, onSent: alarmSent }),
       /* @__PURE__ */ jsx(Schedule, { state: cron })
-    ] })
+    ] }) })
   ] });
 }
 export {
