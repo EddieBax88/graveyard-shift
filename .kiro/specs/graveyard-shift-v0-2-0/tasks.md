@@ -13,9 +13,9 @@
 - [x] 11. Check 6a: build the UI, lock file unchanged
 - [x] 12. Check 6b: app check
 - [x] 13. Check 6c: text check
-- [ ] 14. Check 6d: syntax check of every .mjs
-- [ ] 15. Check 6e: all five test files, record the seed
-- [ ] 16. Check 6f: built-in imports only
+- [x] 14. Check 6d: syntax check of every .mjs
+- [x] 15. Check 6e: all five test files, record the seed
+- [x] 16. Check 6f: built-in imports only
 - [x] 17. Check 6g: bundle imports
 - [x] 18. Check 6h: reproducible bundle hash
-- [ ] 19. Check 6i: untouched files
+- [x] 19. Check 6i: untouched files
