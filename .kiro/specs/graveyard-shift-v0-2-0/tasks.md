@@ -1,11 +1,11 @@
 # Tasks: Graveyard Shift v0.2.0
 
-- [ ] 1. Spec files committed alone as "spec: Graveyard Shift v0.2.0"
-- [ ] 2. scripts/archive-report.mjs and scripts/archive-report.test.mjs
-- [ ] 3. scripts/live-check.mjs and scripts/live-check.test.mjs
-- [ ] 4. backend/history.mjs and backend/history.test.mjs
-- [ ] 5. backend/alarm.mjs (armed check, decide, push client, watcher) and backend/alarm.test.mjs with the seeded property test
-- [ ] 6. backend/server.mjs: new routes and extended server.test.mjs
+- [x] 1. Spec files committed alone as "spec: Graveyard Shift v0.2.0"
+- [x] 2. scripts/archive-report.mjs and scripts/archive-report.test.mjs
+- [x] 3. scripts/live-check.mjs and scripts/live-check.test.mjs
+- [x] 4. backend/history.mjs and backend/history.test.mjs
+- [x] 5. backend/alarm.mjs (armed check, decide, push client, watcher) and backend/alarm.test.mjs with the seeded property test
+- [x] 6. backend/server.mjs: new routes and extended server.test.mjs
 - [ ] 7. skills/night-rounds/SKILL.md, agents/night-inspector.json and the app.json cron message
 - [ ] 8. app.json: version, permissions.api, notifications channel
 - [ ] 9. ui/src: page, rebuilt into ui/dist/index.mjs by the build
