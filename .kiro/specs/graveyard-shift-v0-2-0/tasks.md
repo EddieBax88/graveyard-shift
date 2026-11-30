@@ -1,0 +1,21 @@
+# Tasks: Graveyard Shift v0.2.0
+
+- [x] 1. Spec files committed alone as "spec: Graveyard Shift v0.2.0"
+- [x] 2. scripts/archive-report.mjs and scripts/archive-report.test.mjs
+- [x] 3. scripts/live-check.mjs and scripts/live-check.test.mjs
+- [x] 4. backend/history.mjs and backend/history.test.mjs
+- [x] 5. backend/alarm.mjs (armed check, decide, push client, watcher) and backend/alarm.test.mjs with the seeded property test
+- [x] 6. backend/server.mjs: new routes and extended server.test.mjs
+- [x] 7. skills/night-rounds/SKILL.md, agents/night-inspector.json and the app.json cron message
+- [x] 8. app.json: version, permissions.api, notifications channel
+- [x] 9. ui/src: page, rebuilt into ui/dist/index.mjs by the build
+- [x] 10. README.md in the twelve sections
+- [x] 11. Check 6a: build the UI, lock file unchanged
+- [x] 12. Check 6b: app check
+- [x] 13. Check 6c: text check
+- [x] 14. Check 6d: syntax check of every .mjs
+- [x] 15. Check 6e: all five test files, record the seed
+- [x] 16. Check 6f: built-in imports only
+- [x] 17. Check 6g: bundle imports
+- [x] 18. Check 6h: reproducible bundle hash
+- [x] 19. Check 6i: untouched files

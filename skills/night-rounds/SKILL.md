@@ -12,7 +12,7 @@ always: false
 
 One night round checks the repository EddieBax88/sentinel-skeleton and its two live sites, then writes a report. You check and report. You never change the repository you check, and you never commit or push.
 
-Do tasks A, B, C, D and E in this order. If a task fails, record the failure and do the next task anyway. Do not skip a later task because an earlier one failed.
+Do tasks A, B, C, D, E and F in this order. If a task fails, record the failure and do the next task anyway. Do not skip a later task because an earlier one failed.
 
 ## The data folder
 
@@ -20,7 +20,15 @@ All files for this app live in its data folder:
 
     DATA="${KIROCREW_HOME:-$HOME/.kiro/crew}/apps/graveyard-shift/data"
 
-Create it with `mkdir -p "$DATA"` if it is missing. Write nothing outside it. Copy every number exactly as a command printed it.
+The installed app folder is:
+
+    APP="${KIROCREW_HOME:-$HOME/.kiro/crew}/apps/graveyard-shift"
+
+Create the data folder with `mkdir -p "$DATA"` if it is missing. Write nothing outside it. Never edit any file under `$APP` except inside `$DATA`.
+
+At the very start of the round, record the start time from `date -u +%Y-%m-%dT%H:%M:%SZ`. It becomes `started` in the report.
+
+Tasks D, E and F use two scripts that ship with the app: `$APP/scripts/live-check.mjs` and `$APP/scripts/archive-report.mjs`. Run them. Never re-implement them by hand. If one is missing, record the exact path you checked under each task that needs it, mark those tasks failed, and go on. Copy every number exactly as a command printed it.
 
 ## Task A. Get the code
 
@@ -43,42 +51,78 @@ Create it with `mkdir -p "$DATA"` if it is missing. Write nothing outside it. Co
 
 In the copy run `node --test .kiro/scripts/hook-lib.test.mjs`. Record the pass count and the fail count exactly as printed. If it cannot run, record the exact message.
 
-## Task D. The two sites
+## Task D. Live sites
 
-For each address run
-`curl -s -o /dev/null -w '%{http_code}' --max-time 30 <address>`
-and record the HTTP status it prints:
+Run:
 
-- https://midnight-code-hunt.vercel.app
-- https://dead-circuit-check.vercel.app
+    node "$APP/scripts/live-check.mjs" --repo "$DATA/sentinel-skeleton" --out "$DATA/live-check.json"
 
-If curl fails, record its exact message and exit code for that site.
+Record its last line and its exit code. Read `$DATA/live-check.json`. For each site, take the HTTP status and the response time in milliseconds from the `sites` list in that file. Task D is ok only when both sites answered 200.
 
-## Task E. Write the report
+If the script is missing, record the exact path checked and mark Task D failed.
 
-Write two files in `$DATA`, replacing the last ones: `latest-report.json` and `latest-report.md`.
+## Task E. Live copy guard
 
-The date and time come from `date -u +%Y-%m-%dT%H:%M:%SZ`.
+The same script also downloads the HTML, JavaScript and CSS each live site serves, and scans them for the banned-word entries that the checked repository defines. Read these from `$DATA/live-check.json`:
 
-The verdict is PASS only if all three hold: Task B exited 0, Task C has 0 failures, and both sites answered 200. Otherwise it is FAIL, and the report includes the exact output of each failing item.
+- how many files were scanned,
+- how many entries were loaded (`entries`),
+- every hit: site, file, entry, and count (`hits`),
+- any item in `errors`.
 
-`latest-report.json` has this shape (valid JSON, plain ASCII):
+The `files=` number on the last line of the script counts each site's HTML page too. For the report, take `copyGuard.files` from that last line or from the JSON, and copy it as printed. Do not recount it.
+
+Task E is ok only when entries is greater than 0 and hits is empty. Never copy the entry words into any message other than the hit list in the report, and never write them into a file outside `$DATA`.
+
+If the script is missing, record the exact path checked and mark Task E failed.
+
+## Task F. File the report
+
+Record the finish time from `date -u +%Y-%m-%dT%H:%M:%SZ`. Write two files in `$DATA`, replacing the last ones: `latest-report.json` and `latest-report.md`.
+
+The verdict is PASS only when every task A to E has status ok. These rules decide each status:
+
+- Task A is ok when the clone or fetch worked and a commit was recorded.
+- Task B is ok when `npm run verify` exited 0.
+- Task C is ok when it ran and has 0 failures.
+- Task D is ok only when both sites answered 200.
+- Task E is ok only when entries is greater than 0 and hits is empty.
+
+Otherwise the verdict is FAIL, and the report includes the exact output of each failing item.
+
+`latest-report.json` has schema 2 (valid JSON, plain ASCII):
 
     {
-      "date": "2026-01-01T09:00:00Z",
+      "schema": 2,
+      "date": "<same as finished>",
+      "started": "<ISO UTC time recorded at the start>",
+      "finished": "<ISO UTC time recorded now>",
       "commit": "<full commit id from Task A, or null if Task A failed>",
       "verdict": "PASS or FAIL",
       "tasks": [
         { "id": "A", "title": "Get the code", "status": "ok or failed", "summary": "one line" },
         { "id": "B", "title": "Full verify", "status": "ok or failed", "summary": "one line with the exit code and the summary lines" },
         { "id": "C", "title": "Hook library tests", "status": "ok or failed", "summary": "one line with the pass and fail counts" },
-        { "id": "D", "title": "Live sites", "status": "ok or failed", "summary": "one line with both HTTP statuses" }
+        { "id": "D", "title": "Live sites", "status": "ok or failed", "summary": "one line with both HTTP statuses" },
+        { "id": "E", "title": "Live copy guard", "status": "ok or failed", "summary": "one line with files, entries and hits" }
       ],
+      "sites": [ { "url": "site address", "status": 200, "ms": 123 } ],
+      "copyGuard": { "entries": 0, "files": 0, "hits": [ { "site": "", "file": "", "entry": "", "count": 0 } ] },
       "failures": [ { "item": "name of the failing item", "output": "its exact output" } ]
     }
 
-The date above is only an example of the format. Use the real date. `failures` is an empty list when the verdict is PASS.
+The values above only show the format. Use the real ones. `status` and `ms` are numbers, or null when a site gave no answer. `hits` and `failures` are empty lists when there is nothing to list. Task F itself is not a task in the list.
 
-`latest-report.md` holds the same facts in short readable form: the verdict, the date and time, the commit, one line per task, and the exact output of each failing item.
+`latest-report.md` holds the same facts in short readable form: the verdict, the start and finish times, the commit, one line per task, and the exact output of each failing item.
 
-After you write both files, read `latest-report.json` back and check that it parses. Then finish. Never commit, push, or change the checked repository.
+Read `latest-report.json` back and check that it parses. Then run:
+
+    node "$APP/scripts/archive-report.mjs" --data "$DATA"
+
+Record its output. If it exits non-zero, fix only `latest-report.json` so it matches the facts already recorded, and run it once more. If it still fails, leave the file as it is and say so in the final message. If the script is missing, record the exact path checked, mark Task F failed in your final message, and go on.
+
+## The final message
+
+The very first line of your final chat message is exactly `GRAVEYARD SHIFT: PASS` or `GRAVEYARD SHIFT: FAIL`. After a FAIL, add one short line per failed item. The Crew notifications panel shows cron output, so this line is what the founder sees first.
+
+Never commit, push, or change the checked repository.

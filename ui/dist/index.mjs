@@ -1,80 +1,251 @@
 import { jsxs, Fragment, jsx } from "react/jsx-runtime";
-import { useState, useEffect } from "react";
-import { useChatLauncher, useAppApi } from "@kirocrew/app-sdk";
-import { PageHeader, Btn, Badge, Card, CardTitle } from "@kirocrew/app-sdk/ui";
+import { useRef, useState, useCallback, useEffect } from "react";
+import * as SDK from "@kirocrew/app-sdk";
+import { useAppApi, useAppInfo, useChatLauncher } from "@kirocrew/app-sdk";
+import { PageHeader, Badge, Btn, StatCard, Card, CardTitle, Skeleton, EmptyState } from "@kirocrew/app-sdk/ui";
+import { BellRing, Moon } from "lucide-react";
 const REPORT_PATH = "/apps/graveyard-shift/api/report";
+const HISTORY_PATH = "/apps/graveyard-shift/api/history";
+const ALARM_PATH = "/apps/graveyard-shift/api/alarm";
+const TEST_ALARM_PATH = "/apps/graveyard-shift/api/test-alarm";
 const CRONS_PATH = "/api/crons";
 const JOB_NAME = "graveyard-shift/night-rounds";
 const AGENT = "night-inspector";
-const ROUND_MESSAGE = "Do one night round now. Follow the night-rounds skill, tasks A to E in order, and write the report.";
+const ROUND_MESSAGE = "Do one night round now. Follow the night-rounds skill, tasks A to F in order, and file the report.";
+const COMMIT_URL = "https://github.com/EddieBax88/sentinel-skeleton/commit/";
+const REFRESH_MS = 6e4;
+const sdkLevel = Number(SDK.APP_SDK_LEVEL ?? 0);
+const hookFromSdk = SDK.useAppNotifications;
+const useNotes = sdkLevel >= 4 && typeof hookFromSdk === "function" ? hookFromSdk : () => ({ items: [], unread: 0, status: "error", ackAll: () => void 0 });
 function messageOf(e) {
   return e instanceof Error ? e.message : String(e);
 }
 function whenOf(ts) {
   return ts ? new Date(ts * 1e3).toLocaleString() : "none";
 }
-function LastReport() {
-  const api = useAppApi();
-  const [state, setState] = useState({ kind: "loading" });
-  useEffect(() => {
-    let live = true;
-    api.get(REPORT_PATH).then((data) => live && setState({ kind: "ok", data })).catch((e) => live && setState({ kind: "error", message: messageOf(e) }));
-    return () => {
-      live = false;
-    };
-  }, [api]);
+function localDate(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString();
+}
+function localDateTime(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+}
+function noteMs(ts) {
+  return Date.parse(ts);
+}
+function noteTime(ts) {
+  const ms = noteMs(ts);
+  return Number.isNaN(ms) ? ts : new Date(ms).toLocaleString();
+}
+function byNewest(a, b) {
+  const x = noteMs(a.ts);
+  const y = noteMs(b.ts);
+  if (Number.isNaN(x) && Number.isNaN(y)) return 0;
+  if (Number.isNaN(x)) return 1;
+  if (Number.isNaN(y)) return -1;
+  return y - x;
+}
+function formatDuration(total) {
+  const s = Math.max(0, Math.floor(total));
+  if (s < 60) return s + "s";
+  if (s < 3600) return Math.floor(s / 60) + "m " + s % 60 + "s";
+  return Math.floor(s / 3600) + "h " + Math.floor(s % 3600 / 60) + "m";
+}
+function secondsBetween(a, b) {
+  if (!a || !b) return null;
+  const x = Date.parse(a);
+  const y = Date.parse(b);
+  if (Number.isNaN(x) || Number.isNaN(y) || y < x) return null;
+  return Math.floor((y - x) / 1e3);
+}
+const rowStyle = { display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" };
+const colStyle = { display: "flex", flexDirection: "column", gap: "8px" };
+function Verdict({ state }) {
   let body;
   if (state.kind === "loading") {
-    body = /* @__PURE__ */ jsx("p", { className: "text-sm text-muted", children: "Loading..." });
+    body = /* @__PURE__ */ jsx(Skeleton, { className: "" });
   } else if (state.kind === "error") {
     body = /* @__PURE__ */ jsxs("div", { children: [
       /* @__PURE__ */ jsx("p", { className: "text-sm font-semibold", children: "Report not available" }),
       /* @__PURE__ */ jsx("p", { className: "text-sm text-muted", children: state.message })
     ] });
   } else if (state.data.status === "no-report") {
-    body = /* @__PURE__ */ jsx("p", { className: "text-sm", children: "No run yet" });
+    body = /* @__PURE__ */ jsx(
+      EmptyState,
+      {
+        icon: /* @__PURE__ */ jsx(Moon, { size: 24 }),
+        title: "No run yet",
+        subtitle: "Press Run night round now, or wait for tonight's round."
+      }
+    );
   } else {
     const r = state.data;
-    body = /* @__PURE__ */ jsxs("div", { children: [
-      /* @__PURE__ */ jsx("p", { className: "mb-2", children: /* @__PURE__ */ jsx(Badge, { variant: r.verdict === "PASS" ? "ok" : "err", children: r.verdict ?? "unknown" }) }),
-      /* @__PURE__ */ jsxs("p", { className: "text-sm", children: [
-        "Date and time: ",
-        r.date ?? "not in report"
+    const secs = secondsBetween(r.started, r.finished);
+    body = /* @__PURE__ */ jsxs("div", { style: rowStyle, children: [
+      /* @__PURE__ */ jsx(Badge, { variant: r.verdict === "PASS" ? "ok" : "err", children: r.verdict ?? "unknown" }),
+      /* @__PURE__ */ jsxs("span", { className: "text-sm", children: [
+        "Last round ",
+        r.date ? localDateTime(r.date) : "not in report"
       ] }),
-      /* @__PURE__ */ jsxs("p", { className: "text-sm mb-2", children: [
-        "Commit: ",
-        r.commit ?? "none"
-      ] }),
-      /* @__PURE__ */ jsx("ul", { className: "text-sm", children: (r.tasks ?? []).map((t, i) => /* @__PURE__ */ jsxs("li", { children: [
-        "Task ",
-        t.id,
-        ": ",
-        t.title,
-        " - ",
-        t.status,
-        ". ",
-        t.summary
-      ] }, t.id ?? i)) })
+      r.commit ? /* @__PURE__ */ jsxs("span", { className: "text-sm", children: [
+        "Commit",
+        " ",
+        /* @__PURE__ */ jsx("a", { href: COMMIT_URL + r.commit, target: "_blank", rel: "noopener noreferrer", children: r.commit.slice(0, 7) })
+      ] }) : /* @__PURE__ */ jsx("span", { className: "text-sm", children: "Commit none" }),
+      /* @__PURE__ */ jsx("span", { className: "text-sm", children: secs === null ? "Took: not recorded" : "Took " + formatDuration(secs) })
     ] });
   }
-  return /* @__PURE__ */ jsxs(Card, { children: [
-    /* @__PURE__ */ jsx(CardTitle, { children: "Last report" }),
-    body
+  return /* @__PURE__ */ jsx(Card, { children: body });
+}
+function streakText(h) {
+  if (!h || !h.streak.verdict || h.streak.count < 1) return "None yet";
+  return h.streak.count + " " + h.streak.verdict + " in a row";
+}
+function NightLog({
+  history,
+  selected,
+  onSelect
+}) {
+  const nights = history.kind === "ok" ? history.data.nights : [];
+  const current = selected && nights.some((n) => n.date === selected) ? selected : nights.length ? nights[nights.length - 1].date : null;
+  const night = nights.find((n) => n.date === current) ?? null;
+  let log;
+  if (history.kind === "loading") {
+    log = /* @__PURE__ */ jsx(Skeleton, { className: "" });
+  } else if (history.kind === "error") {
+    log = /* @__PURE__ */ jsxs("div", { children: [
+      /* @__PURE__ */ jsx("p", { className: "text-sm font-semibold", children: "Night log not available" }),
+      /* @__PURE__ */ jsx("p", { className: "text-sm text-muted", children: history.message })
+    ] });
+  } else if (nights.length === 0) {
+    log = /* @__PURE__ */ jsx("p", { className: "text-sm", children: "No rounds logged yet." });
+  } else {
+    log = /* @__PURE__ */ jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" }, children: nights.map((n) => /* @__PURE__ */ jsx(
+      "button",
+      {
+        type: "button",
+        "aria-label": localDate(n.date) + ": " + n.verdict,
+        title: localDate(n.date) + ": " + n.verdict,
+        onClick: () => onSelect(n.date),
+        style: {
+          width: "18px",
+          height: "26px",
+          padding: 0,
+          border: "none",
+          cursor: "pointer",
+          borderRadius: "7px 7px 2px 2px",
+          background: n.verdict === "PASS" ? "var(--ok)" : "var(--danger)",
+          outline: n.date === current ? "2px solid var(--accent)" : "none",
+          outlineOffset: "1px"
+        }
+      },
+      n.date
+    )) });
+  }
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    /* @__PURE__ */ jsxs(Card, { children: [
+      /* @__PURE__ */ jsx(CardTitle, { children: "Night log" }),
+      /* @__PURE__ */ jsx("p", { className: "text-sm text-muted mb-2", children: "Last 30 rounds, oldest to newest. Select a night to see its tasks." }),
+      log
+    ] }),
+    night ? /* @__PURE__ */ jsx(RoundDetail, { night }) : null
   ] });
 }
-function Schedule() {
+function RoundDetail({ night }) {
+  return /* @__PURE__ */ jsxs(Card, { children: [
+    /* @__PURE__ */ jsxs(CardTitle, { children: [
+      "Round of ",
+      localDate(night.date)
+    ] }),
+    /* @__PURE__ */ jsx("div", { style: colStyle, children: night.tasks.map((t, i) => /* @__PURE__ */ jsxs("div", { style: rowStyle, children: [
+      /* @__PURE__ */ jsxs("span", { className: "text-sm font-semibold", children: [
+        "Task ",
+        t.id
+      ] }),
+      /* @__PURE__ */ jsx("span", { className: "text-sm", children: t.title }),
+      /* @__PURE__ */ jsx(Badge, { variant: t.status === "ok" ? "ok" : "err", children: t.status === "ok" ? "ok" : "failed" }),
+      /* @__PURE__ */ jsx("span", { className: "text-sm text-muted", children: t.summary })
+    ] }, t.id ?? i)) }),
+    night.failures.length > 0 ? /* @__PURE__ */ jsxs("div", { children: [
+      /* @__PURE__ */ jsx("p", { className: "text-sm font-semibold mt-4", children: "Exact output" }),
+      night.failures.map((f, i) => /* @__PURE__ */ jsxs("div", { children: [
+        /* @__PURE__ */ jsx("p", { className: "text-sm mb-2", children: f.item }),
+        /* @__PURE__ */ jsx(
+          "pre",
+          {
+            style: {
+              fontFamily: "var(--mono)",
+              whiteSpace: "pre-wrap",
+              wordBreak: "break-word",
+              maxHeight: "240px",
+              overflowY: "auto",
+              margin: 0,
+              padding: "8px",
+              background: "var(--panel)",
+              border: "1px solid var(--border)"
+            },
+            children: f.output
+          }
+        )
+      ] }, i))
+    ] }) : null
+  ] });
+}
+function AlarmList({ children }) {
+  const notes = useNotes();
+  const items = [...notes.items].sort(byNewest);
+  let list;
+  if (notes.status === "error") {
+    list = /* @__PURE__ */ jsx("p", { className: "text-sm text-muted", children: "Alarm list not available on this Crew version." });
+  } else if (items.length === 0) {
+    list = /* @__PURE__ */ jsx("p", { className: "text-sm", children: "No alarms. The sidebar badge lights up when a round fails." });
+  } else {
+    list = /* @__PURE__ */ jsx("div", { style: colStyle, children: items.map((n, i) => /* @__PURE__ */ jsxs("div", { children: [
+      /* @__PURE__ */ jsx("p", { className: "text-sm font-semibold", children: n.title }),
+      n.body ? /* @__PURE__ */ jsx("p", { className: "text-sm", children: n.body }) : null,
+      /* @__PURE__ */ jsx("p", { className: "text-sm text-muted", children: noteTime(n.ts) })
+    ] }, n.ts + ":" + i)) });
+  }
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    list,
+    /* @__PURE__ */ jsxs("div", { style: { ...rowStyle, marginTop: "12px" }, children: [
+      /* @__PURE__ */ jsx(Btn, { disabled: notes.unread === 0 || notes.status === "error", onClick: () => notes.ackAll(), children: "Mark all read" }),
+      children
+    ] })
+  ] });
+}
+function Alarms({ alarm, listKey, onSent }) {
   const api = useAppApi();
-  const [state, setState] = useState({ kind: "loading" });
-  useEffect(() => {
-    let live = true;
-    api.get(CRONS_PATH).then((list) => {
-      const job = (list.jobs ?? []).find((j) => j.name === JOB_NAME) ?? null;
-      if (live) setState({ kind: "ok", data: job });
-    }).catch((e) => live && setState({ kind: "error", message: messageOf(e) }));
-    return () => {
-      live = false;
-    };
-  }, [api]);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const sendTest = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      const r = await api.post(TEST_ALARM_PATH, {});
+      setResult(r && r.ok ? "Test alarm sent." : "Test alarm not sent: " + (r && r.error ? r.error : "unknown error"));
+    } catch (e) {
+      setResult("Test alarm not sent: " + messageOf(e));
+    } finally {
+      setBusy(false);
+      onSent();
+    }
+  };
+  return /* @__PURE__ */ jsxs(Card, { children: [
+    /* @__PURE__ */ jsxs(CardTitle, { children: [
+      /* @__PURE__ */ jsx(BellRing, { size: 16 }),
+      " Alarms"
+    ] }),
+    alarm.kind === "ok" && !alarm.data.armed ? /* @__PURE__ */ jsxs("p", { className: "text-sm mb-2", children: [
+      "Alarm line not armed: ",
+      alarm.data.reason
+    ] }) : null,
+    /* @__PURE__ */ jsx(AlarmList, { children: /* @__PURE__ */ jsx(Btn, { busy, disabled: busy, onClick: sendTest, children: "Send test alarm" }) }, listKey),
+    result ? /* @__PURE__ */ jsx("p", { className: "text-sm mb-2 mt-4", children: result }) : null
+  ] });
+}
+function Schedule({ state }) {
   let body;
   if (state.kind === "loading") {
     body = /* @__PURE__ */ jsx("p", { className: "text-sm text-muted", children: "Loading..." });
@@ -129,20 +300,78 @@ function Schedule() {
   ] });
 }
 function GraveyardShift() {
+  const api = useAppApi();
+  const info = useAppInfo();
   const { openChat } = useChatLauncher();
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  const [report, setReport] = useState({ kind: "loading" });
+  const [history, setHistory] = useState({ kind: "loading" });
+  const [alarm, setAlarm] = useState({ kind: "loading" });
+  const [cron, setCron] = useState({ kind: "loading" });
+  const [selected, setSelected] = useState(null);
+  const [listKey, setListKey] = useState(0);
+  const refreshAlarm = useCallback(() => {
+    apiRef.current.get(ALARM_PATH).then((data) => setAlarm({ kind: "ok", data })).catch((e) => setAlarm({ kind: "error", message: messageOf(e) }));
+  }, []);
+  const alarmSent = useCallback(() => {
+    refreshAlarm();
+    setListKey((k) => k + 1);
+  }, [refreshAlarm]);
+  const refresh = useCallback(() => {
+    const a = apiRef.current;
+    a.get(REPORT_PATH).then((data) => setReport({ kind: "ok", data })).catch((e) => setReport({ kind: "error", message: messageOf(e) }));
+    a.get(HISTORY_PATH).then((data) => setHistory({ kind: "ok", data })).catch((e) => setHistory({ kind: "error", message: messageOf(e) }));
+    a.get(CRONS_PATH).then((list) => setCron({ kind: "ok", data: (list.jobs ?? []).find((j) => j.name === JOB_NAME) ?? null })).catch((e) => setCron({ kind: "error", message: messageOf(e) }));
+    refreshAlarm();
+  }, [refreshAlarm]);
+  useEffect(() => {
+    let live = true;
+    const run = () => {
+      if (live) refresh();
+    };
+    run();
+    const onFocus = () => run();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        run();
+        setListKey((k) => k + 1);
+      }
+    }, REFRESH_MS);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refresh]);
+  const h = history.kind === "ok" ? history.data : null;
+  const nextRun = cron.kind === "ok" && cron.data && cron.data.next_run_ts ? whenOf(cron.data.next_run_ts) : "Not scheduled";
+  const armed = alarm.kind === "ok" && alarm.data.armed ? "Armed" : "Not armed";
   return /* @__PURE__ */ jsxs(Fragment, { children: [
     /* @__PURE__ */ jsx(
       PageHeader,
       {
         title: "Graveyard Shift",
-        subtitle: "The crew that clocks in when you clock out."
+        subtitle: "The crew that clocks in when you clock out.",
+        actions: /* @__PURE__ */ jsxs(Fragment, { children: [
+          /* @__PURE__ */ jsx(Badge, { variant: "muted", children: "v" + info.version }),
+          /* @__PURE__ */ jsx(Btn, { primary: true, onClick: () => openChat({ agent: AGENT, message: ROUND_MESSAGE }), children: "Run night round now" })
+        ] })
       }
     ),
-    /* @__PURE__ */ jsxs("div", { className: "px-6 pb-8 overflow-y-auto flex-1 min-h-0", children: [
-      /* @__PURE__ */ jsx(LastReport, {}),
-      /* @__PURE__ */ jsx(Schedule, {}),
-      /* @__PURE__ */ jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsx(Btn, { primary: true, onClick: () => openChat({ agent: AGENT, message: ROUND_MESSAGE }), children: "Run night round now" }) })
-    ] })
+    /* @__PURE__ */ jsx("div", { className: "px-6 pb-8 overflow-y-auto flex-1 min-h-0", children: /* @__PURE__ */ jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "12px" }, children: [
+      /* @__PURE__ */ jsx(Verdict, { state: report }),
+      /* @__PURE__ */ jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: "12px" }, children: [
+        /* @__PURE__ */ jsx(StatCard, { label: "Streak", value: streakText(h) }),
+        /* @__PURE__ */ jsx(StatCard, { label: "Nights logged", value: h ? h.total : null }),
+        /* @__PURE__ */ jsx(StatCard, { label: "Next round", value: nextRun }),
+        /* @__PURE__ */ jsx(StatCard, { label: "Alarm line", value: armed })
+      ] }),
+      /* @__PURE__ */ jsx(NightLog, { history, selected, onSelect: setSelected }),
+      /* @__PURE__ */ jsx(Alarms, { alarm, listKey, onSent: alarmSent }),
+      /* @__PURE__ */ jsx(Schedule, { state: cron })
+    ] }) })
   ] });
 }
 export {
