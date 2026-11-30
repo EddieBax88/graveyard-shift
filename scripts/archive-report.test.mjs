@@ -106,3 +106,59 @@ test('nothing outside history/ is touched', () => {
   assert.equal(fs.existsSync(path.join(dir, 'history', 'notes.txt')), true);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+const memory = (over = {}) => ({
+  source: 'proc-meminfo', thresholdMB: 2048, beforeMB: 3000, afterMB: 2500, waitedSeconds: 0, timedOut: false, error: null, ...over,
+});
+
+test('a valid memory block that matches mem-guard.json is archived', () => {
+  const dir = setup(report({ memory: memory() }));
+  fs.writeFileSync(path.join(dir, 'mem-guard.json'), JSON.stringify(memory(), null, 2));
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stdout);
+  assert.equal(r.stdout.trim(), 'ARCHIVE: OK kept=1');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a memory block that differs from mem-guard.json fails', () => {
+  const dir = setup(report({ memory: memory({ beforeMB: 3001 }) }));
+  fs.writeFileSync(path.join(dir, 'mem-guard.json'), JSON.stringify(memory()));
+  const r = run(dir);
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout.trim(), 'ARCHIVE: memory does not match mem-guard.json');
+  assert.equal(fs.existsSync(path.join(dir, 'history')), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('mem-guard.json present but no memory field fails', () => {
+  const dir = setup(report());
+  fs.writeFileSync(path.join(dir, 'mem-guard.json'), JSON.stringify(memory()));
+  const r = run(dir);
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout.trim(), 'ARCHIVE: memory does not match mem-guard.json');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a memory block with a bad shape fails', () => {
+  for (const bad of [memory({ source: 'guess' }), memory({ timedOut: 'no' }), memory({ beforeMB: '3000' }), memory({ error: 5 }), 'text']) {
+    const dir = setup(report({ memory: bad }));
+    const r = run(dir);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /^ARCHIVE: invalid report: .*memory/);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a null before and after with an error string is a valid memory block', () => {
+  const m = memory({ beforeMB: null, afterMB: null, error: 'no wait record' });
+  const dir = setup(report({ memory: m }));
+  fs.writeFileSync(path.join(dir, 'mem-guard.json'), JSON.stringify(m));
+  assert.equal(run(dir).status, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('no mem-guard.json and no memory field is fine', () => {
+  const dir = setup(report());
+  assert.equal(run(dir).status, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

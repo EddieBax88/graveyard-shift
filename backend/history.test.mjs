@@ -98,3 +98,24 @@ test('a v0.1.0 report (no schema, started, finished) is accepted', () => {
 test('a missing data folder gives no nights', () => {
   assert.equal(readHistory('/nonexistent-gs-dir').total, 0);
 });
+
+const mem = { source: 'proc-meminfo', thresholdMB: 2048, beforeMB: 3000, afterMB: 2500, waitedSeconds: 0, timedOut: false, error: null };
+
+test('a v0.2.1 report carries its memory object', () => {
+  const h = buildHistory([rep(1, 'PASS', { memory: mem })]);
+  assert.deepEqual(h.nights[0].memory, mem);
+});
+
+test('a v0.2.0 report without memory gives null', () => {
+  const h = buildHistory([rep(1)]);
+  assert.equal(h.nights[0].memory, null);
+});
+
+test('a memory block with a bad shape gives null', () => {
+  const h = buildHistory([
+    rep(1, 'PASS', { memory: { ...mem, timedOut: 'yes' } }),
+    rep(2, 'PASS', { memory: 'lots' }),
+    rep(3, 'PASS', { memory: { ...mem, source: 'guess' } }),
+  ]);
+  assert.deepEqual(h.nights.map((n) => n.memory), [null, null, null]);
+});

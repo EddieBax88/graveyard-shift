@@ -26,9 +26,9 @@ The installed app folder is:
 
 Create the data folder with `mkdir -p "$DATA"` if it is missing. Write nothing outside it. Never edit any file under `$APP` except inside `$DATA`.
 
-At the very start of the round, record the start time from `date -u +%Y-%m-%dT%H:%M:%SZ`. It becomes `started` in the report.
+At the very start of the round, record the start time from `date -u +%Y-%m-%dT%H:%M:%SZ`. It becomes `started` in the report. Right after that, before Task A, run `rm -f "$DATA/mem-guard.json"`, so an old memory record is never reused.
 
-Tasks D, E and F use two scripts that ship with the app: `$APP/scripts/live-check.mjs` and `$APP/scripts/archive-report.mjs`. Run them. Never re-implement them by hand. If one is missing, record the exact path you checked under each task that needs it, mark those tasks failed, and go on. Copy every number exactly as a command printed it.
+Task B uses the memory guard script `$APP/scripts/mem-guard.mjs`, and tasks D, E and F use `$APP/scripts/live-check.mjs` and `$APP/scripts/archive-report.mjs`. These scripts ship with the app. Run them. Never re-implement them by hand. If one is missing, record the exact path you checked under each task that needs it, mark those tasks failed, and go on. Copy every number exactly as a command printed it.
 
 ## Task A. Get the code
 
@@ -41,11 +41,19 @@ Tasks D, E and F use two scripts that ship with the app: `$APP/scripts/live-chec
 
 ## Task B. Full verify
 
-1. In the copy run `npm ci`. Record its exit code.
-2. Run `npm run verify > "$DATA/verify.log" 2>&1` and record the exit code with `echo $?`.
-3. This run can take 15 minutes or more. Start it in the background with nohup, write the exit code to a file when it ends, and check the file every few minutes. Do not give up early. The cron time limit is 2 hours.
-4. When it ends, read `$DATA/verify.log` and record every test summary line, in the order they appear, exactly as printed (for example lines that start with `# tests`, `# pass`, `# fail`, or that say how many tests passed or failed). Use grep -n so the order is clear.
-5. If the copy is missing because Task A failed, record that and go on.
+1. Memory guard, before the verify. Start this in the background with nohup, the same way the verify runs, and write its exit code to a file when it ends:
+   `node "$APP/scripts/mem-guard.mjs" --wait --out "$DATA/mem-guard.json"`
+   The guard reads the machine's available memory. While it is under 2 GB it waits, for at most 15 minutes, then lets the round go on. Check for the exit code file every minute until it appears. Record the last line the guard printed. If the script is missing, record the exact path checked and go on. The guard never fails Task B.
+2. In the copy run `npm ci`. Record its exit code.
+3. Run `npm run verify > "$DATA/verify.log" 2>&1` and record the exit code with `echo $?`.
+4. This run can take 15 minutes or more. Start it in the background with nohup, write the exit code to a file when it ends, and check the file every few minutes. Do not give up early. The cron time limit is 2 hours.
+5. When it ends, read `$DATA/verify.log` and record every test summary line, in the order they appear, exactly as printed (for example lines that start with `# tests`, `# pass`, `# fail`, or that say how many tests passed or failed). Use grep -n so the order is clear.
+6. Memory guard, after the verify. Run this in the foreground and record its last line:
+   `node "$APP/scripts/mem-guard.mjs" --after --out "$DATA/mem-guard.json"`
+   If the script is missing, record the exact path checked and go on.
+7. If the copy is missing because Task A failed, record that and go on.
+
+Task B is ok when `npm ci` and `npm run verify` both worked, as before. The memory guard has no say in the status.
 
 ## Task C. Hook library tests
 
@@ -83,7 +91,7 @@ Record the finish time from `date -u +%Y-%m-%dT%H:%M:%SZ`. Write two files in `$
 The verdict is PASS only when every task A to E has status ok. These rules decide each status:
 
 - Task A is ok when the clone or fetch worked and a commit was recorded.
-- Task B is ok when `npm run verify` exited 0.
+- Task B is ok when `npm run verify` exited 0. The memory guard never changes this.
 - Task C is ok when it ran and has 0 failures.
 - Task D is ok only when both sites answered 200.
 - Task E is ok only when entries is greater than 0 and hits is empty.
@@ -110,6 +118,8 @@ Otherwise the verdict is FAIL, and the report includes the exact output of each 
       "copyGuard": { "entries": 0, "files": 0, "hits": [ { "site": "", "file": "", "entry": "", "count": 0 } ] },
       "failures": [ { "item": "name of the failing item", "output": "its exact output" } ]
     }
+
+If `$DATA/mem-guard.json` exists, add one more top-level field, `memory`, holding that file's JSON object exactly as written. Read the file with `cat` and copy the object. Never retype it or change a number. If the file does not exist, leave `memory` out. `schema` stays 2.
 
 The values above only show the format. Use the real ones. `status` and `ms` are numbers, or null when a site gave no answer. `hits` and `failures` are empty lists when there is nothing to list. Task F itself is not a task in the list.
 
