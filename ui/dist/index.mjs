@@ -374,24 +374,18 @@ function GraveyardShift() {
       window.removeEventListener("focus", onFocus);
     };
   }, [refresh]);
-  const latestDate = report.kind === "ok" && report.data.status !== "no-report" && report.data.date ? report.data.date : null;
   const currentDate = currentNight(history, selected);
   const revealRef = useRef({
-    latest: null,
     current: null,
     mode: "new",
     key: "new:"
   });
   const rv = revealRef.current;
-  if (latestDate !== rv.latest) {
-    rv.mode = "new";
-    rv.key = "new:" + latestDate;
-  } else if (currentDate !== rv.current && rv.current !== null && currentDate !== null) {
-    rv.mode = "night";
-    rv.key = "night:" + latestDate + ":" + currentDate;
+  if (currentDate !== rv.current && currentDate !== null) {
+    rv.mode = rv.current !== null && selected !== null ? "night" : "new";
+    rv.key = rv.mode + ":" + currentDate;
   }
-  rv.latest = latestDate;
-  rv.current = currentDate;
+  if (currentDate !== null) rv.current = currentDate;
   const reveal = { mode: rv.mode, key: rv.key };
   const h = history.kind === "ok" ? history.data : null;
   const nextRun = cron.kind === "ok" && cron.data && cron.data.next_run_ts ? whenOf(cron.data.next_run_ts) : "Not scheduled";

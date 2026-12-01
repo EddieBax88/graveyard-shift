@@ -41,17 +41,17 @@ Task B uses the memory guard script `$APP/scripts/mem-guard.mjs`, and tasks D, E
 
 ## Task B. Full verify
 
-1. Memory guard, before the verify. Start this in the background with nohup, the same way the verify runs, and write its exit code to a file when it ends:
+1. First check that the copy exists. If it is missing because Task A failed, record that, skip the memory guard and every other step of this task, and mark Task B failed. Otherwise go on.
+2. Memory guard, before the verify. Start this in the background with nohup, the same way the verify runs, and write its exit code to a file when it ends:
    `node "$APP/scripts/mem-guard.mjs" --wait --out "$DATA/mem-guard.json"`
    The guard reads the machine's available memory. While it is under 2 GB it waits, for at most 15 minutes, then lets the round go on. Check for the exit code file every minute until it appears. Record the last line the guard printed. If the script is missing, record the exact path checked and go on. The guard never fails Task B.
-2. In the copy run `npm ci`. Record its exit code.
-3. Run `npm run verify > "$DATA/verify.log" 2>&1` and record the exit code with `echo $?`.
-4. This run can take 15 minutes or more. Start it in the background with nohup, write the exit code to a file when it ends, and check the file every few minutes. Do not give up early. The cron time limit is 2 hours.
-5. When it ends, read `$DATA/verify.log` and record every test summary line, in the order they appear, exactly as printed (for example lines that start with `# tests`, `# pass`, `# fail`, or that say how many tests passed or failed). Use grep -n so the order is clear.
-6. Memory guard, after the verify. Run this in the foreground and record its last line:
+3. In the copy run `npm ci`. Record its exit code.
+4. Run `npm run verify > "$DATA/verify.log" 2>&1` and record the exit code with `echo $?`.
+5. This run can take 15 minutes or more. Start it in the background with nohup, write the exit code to a file when it ends, and check the file every few minutes. Do not give up early. The cron time limit is 2 hours.
+6. When it ends, read `$DATA/verify.log` and record every test summary line, in the order they appear, exactly as printed (for example lines that start with `# tests`, `# pass`, `# fail`, or that say how many tests passed or failed). Use grep -n so the order is clear.
+7. Memory guard, after the verify. Run this in the foreground and record its last line:
    `node "$APP/scripts/mem-guard.mjs" --after --out "$DATA/mem-guard.json"`
    If the script is missing, record the exact path checked and go on.
-7. If the copy is missing because Task A failed, record that and go on.
 
 Task B is ok when `npm ci` and `npm run verify` both worked, as before. The memory guard has no say in the status.
 

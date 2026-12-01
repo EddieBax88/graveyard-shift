@@ -558,27 +558,23 @@ export default function GraveyardShift() {
     }
   }, [refresh])
 
-  // Decide which reveal applies. A changed latest report date means a new report.
-  // A changed selected night, after one was already shown, means a night switch.
-  // The key changes only on those two events, so the 60 s refresh never replays.
-  const latestDate = report.kind === 'ok' && report.data.status !== 'no-report' && report.data.date ? report.data.date : null
+  // Decide which reveal applies. The key follows only the night shown in the
+  // detail card, so the separate report and history requests cannot replay it
+  // twice or show old data under a new-report reveal. A first night, or a newest
+  // night arriving while no night is selected, is a new report. A night the
+  // reader picked is a night switch. The 60 s refresh never changes the key.
   const currentDate = currentNight(history, selected)
-  const revealRef = useRef<{ latest: string | null; current: string | null; mode: RevealMode; key: string }>({
-    latest: null,
+  const revealRef = useRef<{ current: string | null; mode: RevealMode; key: string }>({
     current: null,
     mode: 'new',
     key: 'new:',
   })
   const rv = revealRef.current
-  if (latestDate !== rv.latest) {
-    rv.mode = 'new'
-    rv.key = 'new:' + latestDate
-  } else if (currentDate !== rv.current && rv.current !== null && currentDate !== null) {
-    rv.mode = 'night'
-    rv.key = 'night:' + latestDate + ':' + currentDate
+  if (currentDate !== rv.current && currentDate !== null) {
+    rv.mode = rv.current !== null && selected !== null ? 'night' : 'new'
+    rv.key = rv.mode + ':' + currentDate
   }
-  rv.latest = latestDate
-  rv.current = currentDate
+  if (currentDate !== null) rv.current = currentDate
   const reveal: Reveal = { mode: rv.mode, key: rv.key }
 
   const h = history.kind === 'ok' ? history.data : null
