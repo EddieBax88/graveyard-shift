@@ -50,12 +50,23 @@ interface Report {
   tasks?: TaskLine[]
 }
 
+interface Memory {
+  source?: string
+  thresholdMB?: number
+  beforeMB: number | null
+  afterMB: number | null
+  waitedSeconds: number
+  timedOut: boolean
+  error: string | null
+}
+
 interface Night {
   date: string
   verdict: string
   commit: string | null
   durationSeconds: number | null
   tasks: TaskLine[]
+  memory?: Memory | null
   failures: Failure[]
 }
 
@@ -166,6 +177,46 @@ function secondsBetween(a?: string, b?: string): number | null {
   return Math.floor((y - x) / 1000)
 }
 
+// Materialize reveal. Only opacity, filter and transform animate, so nothing shifts.
+// Every class here starts with gs-. Reduced motion turns the animation off.
+const REVEAL_CSS =
+  '@keyframes gs-in{from{opacity:0;filter:blur(6px);transform:translateY(4px)}to{opacity:1;filter:blur(0);transform:translateY(0)}}' +
+  '.gs-new{animation:gs-in 420ms ease-out both}' +
+  '.gs-night{animation:gs-in 220ms ease-out both}' +
+  '@media (prefers-reduced-motion: reduce){.gs-new,.gs-night{animation:none}}'
+
+type RevealMode = 'new' | 'night'
+interface Reveal {
+  mode: RevealMode
+  key: string
+}
+
+// Start offset in ms for the item at a position. Positions count from 0 for the
+// first revealed element. New report: 80 ms apart, last one done by 1500 ms.
+// Night switch: 40 ms apart, last one done by 600 ms.
+function revealDelay(mode: RevealMode, position: number): number {
+  return mode === 'new' ? Math.min(position * 80, 1500 - 420) : Math.min(position * 40, 600 - 220)
+}
+
+function revealProps(mode: RevealMode, position: number): { className: string; style: CSSProperties } {
+  return {
+    className: mode === 'new' ? 'gs-new' : 'gs-night',
+    style: { animationDelay: revealDelay(mode, position) + 'ms' },
+  }
+}
+
+function gb(mb: number | null): string {
+  return mb === null ? 'not recorded' : (mb / 1024).toFixed(1)
+}
+
+function memoryLine(m: Memory | null | undefined): string {
+  if (!m) return 'Memory: not recorded.'
+  if (m.error) return 'Memory: not recorded (' + m.error + ').'
+  const after = m.afterMB === null ? 'after: not recorded' : gb(m.afterMB) + ' GB after'
+  const tail = m.timedOut ? ' Ran anyway after the wait limit.' : ''
+  return 'Memory: ' + gb(m.beforeMB) + ' GB free before Full verify, ' + after + '. Waited ' + formatDuration(m.waitedSeconds) + '.' + tail
+}
+
 const rowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }
 const colStyle: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '8px' }
 
@@ -191,8 +242,9 @@ function Verdict({ state }: { state: Loaded<Report> }) {
   } else {
     const r = state.data
     const secs = secondsBetween(r.started, r.finished)
+    const first = revealProps('new', 0)
     body = (
-      <div style={rowStyle}>
+      <div key={'verdict:' + (r.date ?? '')} style={{ ...rowStyle, ...first.style }} className={first.className}>
         <Badge variant={r.verdict === 'PASS' ? 'ok' : 'err'}>{r.verdict ?? 'unknown'}</Badge>
         <span className="text-sm">Last round {r.date ? localDateTime(r.date) : 'not in report'}</span>
         {r.commit ? (
@@ -217,17 +269,24 @@ function streakText(h: History | null): string {
   return h.streak.count + ' ' + h.streak.verdict + ' in a row'
 }
 
+function currentNight(history: Loaded<History>, selected: string | null): string | null {
+  const nights = history.kind === 'ok' ? history.data.nights : []
+  return selected && nights.some((n) => n.date === selected) ? selected : nights.length ? nights[nights.length - 1].date : null
+}
+
 function NightLog({
   history,
   selected,
   onSelect,
+  reveal,
 }: {
   history: Loaded<History>
   selected: string | null
   onSelect: (date: string) => void
+  reveal: Reveal
 }) {
   const nights = history.kind === 'ok' ? history.data.nights : []
-  const current = selected && nights.some((n) => n.date === selected) ? selected : nights.length ? nights[nights.length - 1].date : null
+  const current = currentNight(history, selected)
   const night = nights.find((n) => n.date === current) ?? null
 
   let log
@@ -276,18 +335,25 @@ function NightLog({
         <p className="text-sm text-muted mb-2">Last 30 rounds, oldest to newest. Select a night to see its tasks.</p>
         {log}
       </Card>
-      {night ? <RoundDetail night={night} /> : null}
+      {night ? <RoundDetail key={reveal.key} night={night} mode={reveal.mode} /> : null}
     </>
   )
 }
 
-function RoundDetail({ night }: { night: Night }) {
+function RoundDetail({ night, mode }: { night: Night; mode: RevealMode }) {
+  // The memory line is the first revealed element here. For a new report the
+  // verdict contents come before it, so its position there is 1.
+  const first = mode === 'new' ? 1 : 0
+  const mem = revealProps(mode, first)
   return (
     <Card>
       <CardTitle>Round of {localDate(night.date)}</CardTitle>
+      <p className={'text-sm text-muted ' + mem.className} style={mem.style}>
+        {memoryLine(night.memory)}
+      </p>
       <div style={colStyle}>
         {night.tasks.map((t, i) => (
-          <div key={t.id ?? i} style={rowStyle}>
+          <div key={t.id ?? i} style={{ ...rowStyle, ...revealProps(mode, first + 1 + i).style }} className={revealProps(mode, 0).className}>
             <span className="text-sm font-semibold">Task {t.id}</span>
             <span className="text-sm">{t.title}</span>
             <Badge variant={t.status === 'ok' ? 'ok' : 'err'}>{t.status === 'ok' ? 'ok' : 'failed'}</Badge>
@@ -492,12 +558,32 @@ export default function GraveyardShift() {
     }
   }, [refresh])
 
+  // Decide which reveal applies. The key follows only the night shown in the
+  // detail card, so the separate report and history requests cannot replay it
+  // twice or show old data under a new-report reveal. A first night, or a newest
+  // night arriving while no night is selected, is a new report. A night the
+  // reader picked is a night switch. The 60 s refresh never changes the key.
+  const currentDate = currentNight(history, selected)
+  const revealRef = useRef<{ current: string | null; mode: RevealMode; key: string }>({
+    current: null,
+    mode: 'new',
+    key: 'new:',
+  })
+  const rv = revealRef.current
+  if (currentDate !== rv.current && currentDate !== null) {
+    rv.mode = rv.current !== null && selected !== null ? 'night' : 'new'
+    rv.key = rv.mode + ':' + currentDate
+  }
+  if (currentDate !== null) rv.current = currentDate
+  const reveal: Reveal = { mode: rv.mode, key: rv.key }
+
   const h = history.kind === 'ok' ? history.data : null
   const nextRun = cron.kind === 'ok' && cron.data && cron.data.next_run_ts ? whenOf(cron.data.next_run_ts) : 'Not scheduled'
   const armed = alarm.kind === 'ok' && alarm.data.armed ? 'Armed' : 'Not armed'
 
   return (
     <>
+      <style>{REVEAL_CSS}</style>
       <PageHeader
         title="Graveyard Shift"
         subtitle="The crew that clocks in when you clock out."
@@ -519,7 +605,7 @@ export default function GraveyardShift() {
             <StatCard label="Next round" value={nextRun} />
             <StatCard label="Alarm line" value={armed} />
           </div>
-          <NightLog history={history} selected={selected} onSelect={setSelected} />
+          <NightLog history={history} selected={selected} onSelect={setSelected} reveal={reveal} />
           <Alarms alarm={alarm} listKey={listKey} onSent={alarmSent} />
           <Schedule state={cron} />
         </div>

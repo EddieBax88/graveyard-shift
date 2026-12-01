@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 const KEEP = 30;
@@ -12,6 +13,21 @@ const TASK_IDS = ['A', 'B', 'C', 'D', 'E'];
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+
+// Returns a list of problems with a memory block. An empty list means it is valid.
+export function validateMemory(m) {
+  if (!isObj(m)) return ['memory is not an object'];
+  const bad = [];
+  if (m.source !== 'proc-meminfo' && m.source !== 'os-freemem') bad.push('memory.source is not valid');
+  if (!isNum(m.thresholdMB)) bad.push('memory.thresholdMB must be a number');
+  for (const k of ['beforeMB', 'afterMB']) {
+    if (!(m[k] === null || isNum(m[k]))) bad.push(`memory.${k} must be a number or null`);
+  }
+  if (!isNum(m.waitedSeconds)) bad.push('memory.waitedSeconds must be a number');
+  if (typeof m.timedOut !== 'boolean') bad.push('memory.timedOut must be a boolean');
+  if (!(m.error === null || typeof m.error === 'string')) bad.push('memory.error must be a string or null');
+  return bad;
+}
 
 // Returns a list of problems. An empty list means the report is valid.
 export function validateReport(r) {
@@ -48,6 +64,7 @@ export function validateReport(r) {
   if (!Array.isArray(r.failures) || r.failures.some((f) => !isObj(f) || typeof f.item !== 'string' || typeof f.output !== 'string')) {
     bad.push('failures is not valid');
   }
+  if (r.memory !== undefined) bad.push(...validateMemory(r.memory));
   return bad;
 }
 
@@ -67,6 +84,15 @@ export function archive(dataDir) {
   if (bad.length > 0) return { ok: false, message: `ARCHIVE: invalid report: ${bad.join('; ')}` };
   if (expectedVerdict(report.tasks) !== report.verdict) {
     return { ok: false, message: 'ARCHIVE: verdict does not match tasks' };
+  }
+  let guard = null;
+  try {
+    guard = JSON.parse(fs.readFileSync(path.join(dataDir, 'mem-guard.json'), 'utf8'));
+  } catch (err) {
+    if (err.code !== 'ENOENT') return { ok: false, message: 'ARCHIVE: memory does not match mem-guard.json' };
+  }
+  if (guard !== null && !isDeepStrictEqual(report.memory, guard)) {
+    return { ok: false, message: 'ARCHIVE: memory does not match mem-guard.json' };
   }
   const historyDir = path.join(dataDir, 'history');
   fs.mkdirSync(historyDir, { recursive: true });

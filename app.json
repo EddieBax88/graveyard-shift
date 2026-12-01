@@ -1,6 +1,6 @@
 {
   "name": "graveyard-shift",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "displayName": "Graveyard Shift",
   "description": "The crew that clocks in when you clock out. A nightly check of the Sentinel Learning study apps.",
   "author": "Sentinel Learning Inc.",

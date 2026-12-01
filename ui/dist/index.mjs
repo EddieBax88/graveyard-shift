@@ -59,6 +59,26 @@ function secondsBetween(a, b) {
   if (Number.isNaN(x) || Number.isNaN(y) || y < x) return null;
   return Math.floor((y - x) / 1e3);
 }
+const REVEAL_CSS = "@keyframes gs-in{from{opacity:0;filter:blur(6px);transform:translateY(4px)}to{opacity:1;filter:blur(0);transform:translateY(0)}}.gs-new{animation:gs-in 420ms ease-out both}.gs-night{animation:gs-in 220ms ease-out both}@media (prefers-reduced-motion: reduce){.gs-new,.gs-night{animation:none}}";
+function revealDelay(mode, position) {
+  return mode === "new" ? Math.min(position * 80, 1500 - 420) : Math.min(position * 40, 600 - 220);
+}
+function revealProps(mode, position) {
+  return {
+    className: mode === "new" ? "gs-new" : "gs-night",
+    style: { animationDelay: revealDelay(mode, position) + "ms" }
+  };
+}
+function gb(mb) {
+  return mb === null ? "not recorded" : (mb / 1024).toFixed(1);
+}
+function memoryLine(m) {
+  if (!m) return "Memory: not recorded.";
+  if (m.error) return "Memory: not recorded (" + m.error + ").";
+  const after = m.afterMB === null ? "after: not recorded" : gb(m.afterMB) + " GB after";
+  const tail = m.timedOut ? " Ran anyway after the wait limit." : "";
+  return "Memory: " + gb(m.beforeMB) + " GB free before Full verify, " + after + ". Waited " + formatDuration(m.waitedSeconds) + "." + tail;
+}
 const rowStyle = { display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" };
 const colStyle = { display: "flex", flexDirection: "column", gap: "8px" };
 function Verdict({ state }) {
@@ -82,7 +102,8 @@ function Verdict({ state }) {
   } else {
     const r = state.data;
     const secs = secondsBetween(r.started, r.finished);
-    body = /* @__PURE__ */ jsxs("div", { style: rowStyle, children: [
+    const first = revealProps("new", 0);
+    body = /* @__PURE__ */ jsxs("div", { style: { ...rowStyle, ...first.style }, className: first.className, children: [
       /* @__PURE__ */ jsx(Badge, { variant: r.verdict === "PASS" ? "ok" : "err", children: r.verdict ?? "unknown" }),
       /* @__PURE__ */ jsxs("span", { className: "text-sm", children: [
         "Last round ",
@@ -94,7 +115,7 @@ function Verdict({ state }) {
         /* @__PURE__ */ jsx("a", { href: COMMIT_URL + r.commit, target: "_blank", rel: "noopener noreferrer", children: r.commit.slice(0, 7) })
       ] }) : /* @__PURE__ */ jsx("span", { className: "text-sm", children: "Commit none" }),
       /* @__PURE__ */ jsx("span", { className: "text-sm", children: secs === null ? "Took: not recorded" : "Took " + formatDuration(secs) })
-    ] });
+    ] }, "verdict:" + (r.date ?? ""));
   }
   return /* @__PURE__ */ jsx(Card, { children: body });
 }
@@ -102,13 +123,18 @@ function streakText(h) {
   if (!h || !h.streak.verdict || h.streak.count < 1) return "None yet";
   return h.streak.count + " " + h.streak.verdict + " in a row";
 }
+function currentNight(history, selected) {
+  const nights = history.kind === "ok" ? history.data.nights : [];
+  return selected && nights.some((n) => n.date === selected) ? selected : nights.length ? nights[nights.length - 1].date : null;
+}
 function NightLog({
   history,
   selected,
-  onSelect
+  onSelect,
+  reveal
 }) {
   const nights = history.kind === "ok" ? history.data.nights : [];
-  const current = selected && nights.some((n) => n.date === selected) ? selected : nights.length ? nights[nights.length - 1].date : null;
+  const current = currentNight(history, selected);
   const night = nights.find((n) => n.date === current) ?? null;
   let log;
   if (history.kind === "loading") {
@@ -149,16 +175,19 @@ function NightLog({
       /* @__PURE__ */ jsx("p", { className: "text-sm text-muted mb-2", children: "Last 30 rounds, oldest to newest. Select a night to see its tasks." }),
       log
     ] }),
-    night ? /* @__PURE__ */ jsx(RoundDetail, { night }) : null
+    night ? /* @__PURE__ */ jsx(RoundDetail, { night, mode: reveal.mode }, reveal.key) : null
   ] });
 }
-function RoundDetail({ night }) {
+function RoundDetail({ night, mode }) {
+  const first = mode === "new" ? 1 : 0;
+  const mem = revealProps(mode, first);
   return /* @__PURE__ */ jsxs(Card, { children: [
     /* @__PURE__ */ jsxs(CardTitle, { children: [
       "Round of ",
       localDate(night.date)
     ] }),
-    /* @__PURE__ */ jsx("div", { style: colStyle, children: night.tasks.map((t, i) => /* @__PURE__ */ jsxs("div", { style: rowStyle, children: [
+    /* @__PURE__ */ jsx("p", { className: "text-sm text-muted " + mem.className, style: mem.style, children: memoryLine(night.memory) }),
+    /* @__PURE__ */ jsx("div", { style: colStyle, children: night.tasks.map((t, i) => /* @__PURE__ */ jsxs("div", { style: { ...rowStyle, ...revealProps(mode, first + 1 + i).style }, className: revealProps(mode, 0).className, children: [
       /* @__PURE__ */ jsxs("span", { className: "text-sm font-semibold", children: [
         "Task ",
         t.id
@@ -345,10 +374,24 @@ function GraveyardShift() {
       window.removeEventListener("focus", onFocus);
     };
   }, [refresh]);
+  const currentDate = currentNight(history, selected);
+  const revealRef = useRef({
+    current: null,
+    mode: "new",
+    key: "new:"
+  });
+  const rv = revealRef.current;
+  if (currentDate !== rv.current && currentDate !== null) {
+    rv.mode = rv.current !== null && selected !== null ? "night" : "new";
+    rv.key = rv.mode + ":" + currentDate;
+  }
+  if (currentDate !== null) rv.current = currentDate;
+  const reveal = { mode: rv.mode, key: rv.key };
   const h = history.kind === "ok" ? history.data : null;
   const nextRun = cron.kind === "ok" && cron.data && cron.data.next_run_ts ? whenOf(cron.data.next_run_ts) : "Not scheduled";
   const armed = alarm.kind === "ok" && alarm.data.armed ? "Armed" : "Not armed";
   return /* @__PURE__ */ jsxs(Fragment, { children: [
+    /* @__PURE__ */ jsx("style", { children: REVEAL_CSS }),
     /* @__PURE__ */ jsx(
       PageHeader,
       {
@@ -368,7 +411,7 @@ function GraveyardShift() {
         /* @__PURE__ */ jsx(StatCard, { label: "Next round", value: nextRun }),
         /* @__PURE__ */ jsx(StatCard, { label: "Alarm line", value: armed })
       ] }),
-      /* @__PURE__ */ jsx(NightLog, { history, selected, onSelect: setSelected }),
+      /* @__PURE__ */ jsx(NightLog, { history, selected, onSelect: setSelected, reveal }),
       /* @__PURE__ */ jsx(Alarms, { alarm, listKey, onSent: alarmSent }),
       /* @__PURE__ */ jsx(Schedule, { state: cron })
     ] }) })

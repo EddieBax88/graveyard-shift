@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { validateMemory } from '../scripts/archive-report.mjs';
 
 export const MAX_NIGHTS = 30;
 const MAX_OUTPUT = 4000;
@@ -39,6 +40,7 @@ export function summarize(r) {
     commit: typeof r.commit === 'string' ? r.commit : null,
     durationSeconds: seconds(r.started, r.finished),
     tasks: Array.isArray(r.tasks) ? r.tasks : [],
+    memory: validateMemory(r.memory).length === 0 ? r.memory : null,
     failures,
   };
 }
